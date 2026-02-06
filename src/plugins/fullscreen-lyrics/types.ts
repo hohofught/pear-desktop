@@ -25,4 +25,5 @@ export type FullscreenLyricsConfig = {
     layoutMode: 'iv-style' | 'default';
     fontSize: number;
     lyricsAlignment: 'left' | 'center' | 'right';
+    showSidebarControls?: boolean;
 };

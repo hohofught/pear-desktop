@@ -19,8 +19,12 @@ const [isAIProcessing, setIsAIProcessing] = createSignal(false);
 const [isVisible, setIsVisible] = createSignal(false); // 추가: 전체 화면 표시 여부
 const [queueItems, setQueueItems] = createSignal<any[]>([]);
 const [isQueueVisible, setIsQueueVisible] = createSignal(false);
+const [translatedLines, setTranslatedLines] = createSignal<string[]>([]);
+const [hangulizedLines, setHangulizedLines] = createSignal<string[]>([]);
+const [triggerAI, setTriggerAI] = createSignal(0);
 let idleTimer: any;
 let queueInterval: any;
+let queueTriggerTimer: any;
 
 const FullscreenClock = () => {
     const [time, setTime] = createSignal(new Date());
@@ -247,13 +251,36 @@ const saveConfig = (newConfig: Partial<FullscreenLyricsConfig>) => {
 const [settingsTab, setSettingsTab] = createSignal<'general' | 'lyrics' | 'ai'>('general');
 
 const QueueDrawer = () => {
+    const handleMouseEnter = () => {
+        if (queueTriggerTimer) clearTimeout(queueTriggerTimer);
+        queueTriggerTimer = setTimeout(() => {
+            setIsQueueVisible(true);
+        }, 1500);
+    };
+
+    const handleMouseLeaveTrigger = () => {
+        if (queueTriggerTimer) {
+            clearTimeout(queueTriggerTimer);
+            queueTriggerTimer = null;
+        }
+    };
+
+    const handleMouseLeaveDrawer = () => {
+        handleMouseLeaveTrigger();
+        setIsQueueVisible(false);
+    };
+
     return (
         <>
-            <div class="iv-queue-trigger" onMouseEnter={() => setIsQueueVisible(true)}></div>
+            <div
+                class="iv-queue-trigger"
+                onMouseEnter={handleMouseEnter}
+                onMouseLeave={handleMouseLeaveTrigger}
+            ></div>
             <div
                 class="iv-queue-drawer"
                 classList={{ visible: isQueueVisible() }}
-                onMouseLeave={() => setIsQueueVisible(false)}
+                onMouseLeave={handleMouseLeaveDrawer}
             >
                 <div class="iv-queue-header">
                     <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
@@ -283,8 +310,20 @@ const QueueDrawer = () => {
                                     class="iv-queue-item"
                                     classList={{ current: isSelected }}
                                     onClick={() => {
+                                        // 더 견고한 검색: 제목과 아티스트가 정확히 일치하는 요소를 찾아 클릭
                                         const allRenderers = document.querySelectorAll('ytmusic-playlist-panel-video-renderer');
-                                        if (allRenderers[index()]) {
+                                        let found = false;
+                                        allRenderers.forEach((el) => {
+                                            const itemTitle = (el.querySelector('.title') as HTMLElement)?.innerText?.trim();
+                                            // 제목이 일치하면 클릭 (아티스트까지 체크하면 더 정확하지만, 제목만으로도 대부분 유일함)
+                                            if (itemTitle === title.trim()) {
+                                                (el as HTMLElement).click();
+                                                found = true;
+                                            }
+                                        });
+
+                                        // 실패 시 인덱스 기반 시도 (폴백)
+                                        if (!found && allRenderers[index()]) {
                                             (allRenderers[index()] as HTMLElement).click();
                                         }
                                     }}
@@ -293,8 +332,8 @@ const QueueDrawer = () => {
                                         <img src={thumb} alt={title} />
                                     </div>
                                     <div class="iv-queue-item-info">
-                                        <div class="iv-queue-item-title">{title}</div>
-                                        <div class="iv-queue-item-artist">{artist}</div>
+                                        <div class="iv-queue-item-title" title={title}>{title}</div>
+                                        <div class="iv-queue-item-artist" title={artist}>{artist}</div>
                                     </div>
                                 </div>
                             );
@@ -501,6 +540,17 @@ const SettingsPanel = () => {
                                 <div class="toggle-knob"></div>
                             </button>
                         </div>
+
+                        <div class="iv-settings-item toggle">
+                            <div class="iv-settings-label">사이드바 컨트롤 표시</div>
+                            <button
+                                class="iv-settings-toggle"
+                                classList={{ active: config()?.showSidebarControls }}
+                                onClick={() => saveConfig({ showSidebarControls: !config()?.showSidebarControls })}
+                            >
+                                <div class="toggle-knob"></div>
+                            </button>
+                        </div>
                     </Show>
 
                     <Show when={settingsTab() === 'lyrics'}>
@@ -594,27 +644,32 @@ const SettingsPanel = () => {
 const FloatingActionMenu = () => {
     const [isOpen, setIsOpen] = createSignal(false);
 
+    const regenerateAI = () => {
+        setTranslatedLines([]);
+        setHangulizedLines([]);
+        setTriggerAI(t => t + 1);
+    };
+
     const exitFullscreen = (e: MouseEvent) => {
         e.stopPropagation();
         setIsVisible(false);
+    };
+
+    const toggleDisplayMode = () => {
+        const modes: LyricsDisplayMode[] = ['synced', 'unsynced', 'karaoke'];
+        const current = displayMode();
+        const nextIndex = (modes.indexOf(current) + 1) % modes.length;
+        setDisplayMode(modes[nextIndex]);
     };
 
     return (
         <div class="iv-floating-menu-container" classList={{ open: isOpen() }}>
             <Show when={isOpen()}>
                 <div class="iv-floating-menu-panel">
-                    {/* Close Action Menu */}
-                    <button class="iv-menu-item" onClick={() => setIsOpen(false)} title="메뉴 닫기">
-                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                            <line x1="18" y1="6" x2="6" y2="18"></line>
-                            <line x1="6" y1="6" x2="18" y2="18"></line>
-                        </svg>
-                    </button>
-
-                    {/* Translation Toggle */}
+                    {/* 1. Global (AI Translation Toggle) */}
                     <button
                         class="iv-menu-item"
-                        classList={{ active: config()?.showAITranslation }}
+                        style={{ color: config()?.showAITranslation ? '#4CAF50' : 'white' }}
                         onClick={() => saveConfig({ showAITranslation: !config()?.showAITranslation })}
                         title="AI 번역"
                     >
@@ -625,47 +680,44 @@ const FloatingActionMenu = () => {
                         </svg>
                     </button>
 
-                    {/* Refresh Sync */}
-                    <button class="iv-menu-item" title="싱크 새로고침">
-                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    {/* 2. Refresh (Regenerate Translation/Hangul) */}
+                    <button class="iv-menu-item" onClick={regenerateAI} title="번역 재생성">
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                             <path d="M23 4v6h-6"></path>
                             <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
                         </svg>
                     </button>
 
-                    <div class="iv-menu-separator"></div>
-
-                    {/* Synced Mode toggle */}
-                    <button class="iv-menu-item" classList={{ active: displayMode() === 'synced' }} onClick={() => setDisplayMode('synced')} title="싱크 모드">
+                    {/* 3. Clock (Sync Offset - UI Placeholder for now) */}
+                    <button class="iv-menu-item" title="싱크 오프셋 조절">
                         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                            <path d="M9 18V5l12-2v13"></path>
-                            <circle cx="6" cy="18" r="3"></circle>
-                            <circle cx="18" cy="16" r="3"></circle>
+                            <circle cx="12" cy="12" r="10"></circle>
+                            <polyline points="12 6 12 12 16 14"></polyline>
                         </svg>
                     </button>
 
-                    {/* Unsynced Mode toggle */}
-                    <button class="iv-menu-item" classList={{ active: displayMode() === 'unsynced' }} onClick={() => setDisplayMode('unsynced')} title="가사 모드">
-                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                            <line x1="3" y1="12" x2="21" y2="12"></line>
-                            <line x1="3" y1="6" x2="21" y2="6"></line>
-                            <line x1="3" y1="18" x2="21" y2="18"></line>
+                    {/* 4. Player+ (Video Select / Search) */}
+                    <button class="iv-menu-item" title="다른 영상 검색" onClick={() => window.open(`https://music.youtube.com/search?q=${encodeURIComponent(lyricsEngine.title() + ' ' + lyricsEngine.artist())}`, '_blank')}>
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <rect x="2" y="3" width="20" height="14" rx="2" ry="2"></rect>
+                            <path d="M8 21h8"></path>
+                            <path d="M12 17v4"></path>
+                            <path d="M10 8l4 3-4 3V8z"></path>
+                            <path d="M16 3l3-3"></path>
+                            <path d="M19 5l3-3"></path>
                         </svg>
                     </button>
 
-                    {/* Karaoke Mode toggle */}
-                    <button class="iv-menu-item" classList={{ active: displayMode() === 'karaoke' }} onClick={() => setDisplayMode('karaoke')} title="노래방 모드">
-                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                            <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"></path>
-                            <path d="M19 10v2a7 7 0 0 1-14 0v-2"></path>
-                            <line x1="12" y1="19" x2="12" y2="23"></line>
-                            <line x1="8" y1="23" x2="16" y2="23"></line>
+                    {/* 5. Image (Background/TMI Toggle - Placeholder) */}
+                    <button class="iv-menu-item" title="이미지/TMI 설정">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>
+                            <circle cx="8.5" cy="8.5" r="1.5"></circle>
+                            <polyline points="21 15 16 10 5 21"></polyline>
                         </svg>
                     </button>
 
-                    <div class="iv-menu-separator"></div>
-
-                    {/* Settings toggle */}
+                    {/* 6. Settings */}
                     <button
                         class="iv-menu-item"
                         classList={{ active: isSettingsOpen() }}
@@ -678,11 +730,42 @@ const FloatingActionMenu = () => {
                         </svg>
                     </button>
 
-                    {/* Exit Fullscreen (Compress) */}
+                    {/* 7. Fullscreen Toggle (ivLyrics Style) */}
                     <button class="iv-menu-item" onClick={exitFullscreen} title="전체화면 종료">
                         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                            <path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"></path>
+                            <path d="M4 14l6-6m0 0H4m6 0v6M20 10l-6 6m0 0h6m-6 0v-6"></path>
                         </svg>
+                    </button>
+
+                    <div class="iv-menu-separator"></div>
+
+                    {/* 8. Music Mode (Cycle toggle) */}
+                    <button
+                        class="iv-menu-item"
+                        onClick={toggleDisplayMode}
+                        title={`가사 모드: ${displayMode() === 'synced' ? '싱크' : displayMode() === 'unsynced' ? '텍스트' : '노래방'}`}
+                        style={{ color: '#00e676' }}
+                    >
+                        <Show when={displayMode() === 'synced'}>
+                            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                <path d="M9 18V5l12-2v13"></path>
+                                <circle cx="6" cy="18" r="3"></circle>
+                                <circle cx="18" cy="16" r="3"></circle>
+                            </svg>
+                        </Show>
+                        <Show when={displayMode() === 'unsynced'}>
+                            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                <line x1="3" y1="12" x2="21" y2="12"></line>
+                                <line x1="3" y1="6" x2="21" y2="6"></line>
+                                <line x1="3" y1="18" x2="21" y2="18"></line>
+                            </svg>
+                        </Show>
+                        <Show when={displayMode() === 'karaoke'}>
+                            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"></path>
+                                <path d="M19 10v2a7 7 0 0 1-14 0v-2"></path>
+                            </svg>
+                        </Show>
                     </button>
                 </div>
             </Show>
@@ -709,8 +792,6 @@ const AmbientBackground = () => {
 };
 
 const IVStyleFullscreen = () => {
-    const [translatedLines, setTranslatedLines] = createSignal<string[]>([]);
-    const [hangulizedLines, setHangulizedLines] = createSignal<string[]>([]);
     let lyricsListRef: HTMLDivElement | undefined;
 
     // 유휴 상태 감지 (마우스 이동 기반)
@@ -788,6 +869,7 @@ const IVStyleFullscreen = () => {
     let lastLyricsSignature = '';
 
     createEffect(async () => {
+        triggerAI(); // Track manual re-trigger
         const lines = lyricsEngine.lyrics();
         const conf = config();
 
@@ -905,7 +987,9 @@ const IVStyleFullscreen = () => {
             <AmbientBackground />
             <FullscreenClock />
             <PlaylistInfo />
-            <SidebarControls />
+            <Show when={config()?.showSidebarControls}>
+                <SidebarControls />
+            </Show>
             <QueueDrawer />
 
             <Show when={isAIProcessing()}>

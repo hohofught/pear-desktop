@@ -33,6 +33,7 @@ export default createPlugin({
         layoutMode: 'iv-style',
         fontSize: 48,
         lyricsAlignment: 'center',
+        showSidebarControls: false,
     } as FullscreenLyricsConfig,
 
     menu,
