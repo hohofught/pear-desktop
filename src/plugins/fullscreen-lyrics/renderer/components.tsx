@@ -3,7 +3,7 @@ import { createSignal, onCleanup, onMount, For, Show, createEffect } from 'solid
 
 import { createRenderer } from '@/utils';
 import { lyricsEngine } from './lyrics-engine';
-import { GeminiAIProvider } from './ai-provider';
+import { AIProvider } from './ai-provider';
 
 import type { RendererContext } from '@/types/contexts';
 import type { FullscreenLyricsConfig } from '../types';
@@ -14,8 +14,13 @@ const [config, setConfig] = createSignal<FullscreenLyricsConfig | null>(null);
 const [displayMode, setDisplayMode] = createSignal<LyricsDisplayMode>('synced');
 const [isSettingsOpen, setIsSettingsOpen] = createSignal(false);
 const [isFocused, setIsFocused] = createSignal(true);
-const [isIdle, setIsIdle] = createSignal(false); // 추가: 유휴 상태 여부
+const [isIdle, setIsIdle] = createSignal(false);
+const [isAIProcessing, setIsAIProcessing] = createSignal(false);
+const [isVisible, setIsVisible] = createSignal(false); // 추가: 전체 화면 표시 여부
+const [queueItems, setQueueItems] = createSignal<any[]>([]);
+const [isQueueVisible, setIsQueueVisible] = createSignal(false);
 let idleTimer: any;
+let queueInterval: any;
 
 const FullscreenClock = () => {
     const [time, setTime] = createSignal(new Date());
@@ -201,18 +206,32 @@ const VolumeControl = () => {
 
     return (
         <div class="iv-volume-container">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
-                <path d="M19.07 4.93a10 10 0 0 1 0 14.14M15.54 8.46a5 5 0 0 1 0 7.07"></path>
-            </svg>
-            <input
-                type="range"
-                min="0"
-                max="100"
-                value={lyricsEngine.volume()}
-                onInput={handleVolumeChange}
-                class="iv-volume-slider"
-            />
+            <div class="iv-volume-icon-wrapper">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <Show when={lyricsEngine.volume() > 50}>
+                        <path d="M19.07 4.93a10 10 0 0 1 0 14.14M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+                    </Show>
+                    <Show when={lyricsEngine.volume() > 0 && lyricsEngine.volume() <= 50}>
+                        <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+                    </Show>
+                    <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+                    <Show when={lyricsEngine.volume() === 0}>
+                        <line x1="23" y1="9" x2="17" y2="15"></line>
+                        <line x1="17" y1="9" x2="23" y2="15"></line>
+                    </Show>
+                </svg>
+            </div>
+            <div class="iv-volume-slider-wrapper">
+                <input
+                    type="range"
+                    min="0"
+                    max="100"
+                    value={lyricsEngine.volume()}
+                    onInput={handleVolumeChange}
+                    class="iv-volume-slider"
+                />
+                <div class="iv-volume-percentage">{lyricsEngine.volume()}%</div>
+            </div>
         </div>
     );
 };
@@ -225,7 +244,153 @@ const saveConfig = (newConfig: Partial<FullscreenLyricsConfig>) => {
     window.ipcRenderer.send('fullscreen-lyrics:save-config', updated);
 };
 
+const [settingsTab, setSettingsTab] = createSignal<'general' | 'lyrics' | 'ai'>('general');
+
+const QueueDrawer = () => {
+    return (
+        <>
+            <div class="iv-queue-trigger" onMouseEnter={() => setIsQueueVisible(true)}></div>
+            <div
+                class="iv-queue-drawer"
+                classList={{ visible: isQueueVisible() }}
+                onMouseLeave={() => setIsQueueVisible(false)}
+            >
+                <div class="iv-queue-header">
+                    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+                        <line x1="8" y1="6" x2="21" y2="6"></line>
+                        <line x1="8" y1="12" x2="21" y2="12"></line>
+                        <line x1="8" y1="18" x2="21" y2="18"></line>
+                        <line x1="3" y1="6" x2="3.01" y2="6"></line>
+                        <line x1="3" y1="12" x2="3.01" y2="12"></line>
+                        <line x1="3" y1="18" x2="3.01" y2="18"></line>
+                    </svg>
+                    대기열
+                </div>
+                <div class="iv-queue-content">
+                    <div class="iv-queue-section-title">재생 목록</div>
+                    <For each={queueItems()}>
+                        {(item: any, index) => {
+                            const renderer = item.playlistPanelVideoRenderer || item.playlistPanelVideoWrapperRenderer?.primaryRenderer?.playlistPanelVideoRenderer;
+                            if (!renderer) return null;
+
+                            const isSelected = renderer.selected;
+                            const title = renderer.title?.runs?.[0]?.text || 'Unknown';
+                            const artist = renderer.longBylineText?.runs?.[0]?.text || 'Unknown';
+                            const thumb = renderer.thumbnail?.thumbnails?.[0]?.url;
+
+                            return (
+                                <div
+                                    class="iv-queue-item"
+                                    classList={{ current: isSelected }}
+                                    onClick={() => {
+                                        const allRenderers = document.querySelectorAll('ytmusic-playlist-panel-video-renderer');
+                                        if (allRenderers[index()]) {
+                                            (allRenderers[index()] as HTMLElement).click();
+                                        }
+                                    }}
+                                >
+                                    <div class="iv-queue-item-thumb">
+                                        <img src={thumb} alt={title} />
+                                    </div>
+                                    <div class="iv-queue-item-info">
+                                        <div class="iv-queue-item-title">{title}</div>
+                                        <div class="iv-queue-item-artist">{artist}</div>
+                                    </div>
+                                </div>
+                            );
+                        }}
+                    </For>
+                </div>
+            </div>
+        </>
+    );
+};
+
+const SidebarControls = () => {
+    const togglePlay = () => {
+        const video = document.querySelector('video');
+        if (video) video.paused ? video.play() : video.pause();
+    };
+
+    const skipForward = () => {
+        const nextBtn = document.querySelector('.next-button') as HTMLElement;
+        if (nextBtn) nextBtn.click();
+    };
+
+    const skipBack = () => {
+        const prevBtn = document.querySelector('.previous-button') as HTMLElement;
+        if (prevBtn) prevBtn.click();
+    };
+
+    const toggleLike = () => {
+        const likeBtn =
+            document.querySelector('ytmusic-like-button-renderer #button-shape-like button') ||
+            document.querySelector('ytmusic-like-button-renderer button[aria-label*="좋아요"]') ||
+            document.querySelector('ytmusic-like-button-renderer button[aria-label*="Like"]') as HTMLElement;
+
+        if (likeBtn) (likeBtn as HTMLElement).click();
+    };
+
+    return (
+        <div class="iv-sidebar-controls" classList={{ 'hidden': isIdle() }}>
+            <button class="iv-sidebar-btn" onClick={skipBack} title="이전 곡">
+                <svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 6h2v12H6zm3.5 6l8.5 6V6z" /></svg>
+            </button>
+            <button class="iv-sidebar-btn play-pause" onClick={togglePlay} title={lyricsEngine.isPaused() ? "재생" : "일시정지"}>
+                <Show when={lyricsEngine.isPaused()} fallback={
+                    <svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z" /></svg>
+                }>
+                    <svg viewBox="0 0 24 24" fill="currentColor" style="margin-left: 2px;"><path d="M8 5v14l11-7z" /></svg>
+                </Show>
+            </button>
+            <button class="iv-sidebar-btn" onClick={skipForward} title="다음 곡">
+                <svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z" /></svg>
+            </button>
+            <div class="iv-sidebar-separator"></div>
+            <button class="iv-sidebar-btn" classList={{ liked: lyricsEngine.isLiked() }} onClick={toggleLike} title="좋아요">
+                <svg viewBox="0 0 24 24" fill={lyricsEngine.isLiked() ? "currentColor" : "none"} stroke="currentColor" stroke-width="2">
+                    <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l8.78-8.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"></path>
+                </svg>
+            </button>
+        </div>
+    );
+};
+
 const SettingsPanel = () => {
+    const moveProvider = (type: 'lyrics' | 'ai', index: number, direction: 'up' | 'down') => {
+        const conf = config();
+        if (!conf) return;
+
+        const providers = type === 'lyrics' ? [...conf.lyricsProviders] : [...conf.aiProviders];
+        const newIndex = direction === 'up' ? index - 1 : index + 1;
+
+        if (newIndex < 0 || newIndex >= providers.length) return;
+
+        [providers[index], providers[newIndex]] = [providers[newIndex], providers[index]];
+
+        if (type === 'lyrics') {
+            saveConfig({ lyricsProviders: providers });
+        } else {
+            saveConfig({ aiProviders: providers as any });
+        }
+    };
+
+    const toggleProvider = (type: 'lyrics' | 'ai', id: string) => {
+        const conf = config();
+        if (!conf) return;
+
+        const enabled = type === 'lyrics' ? [...conf.enabledLyricsProviders] : [...conf.enabledAiProviders];
+        const newEnabled = enabled.includes(id)
+            ? enabled.filter(p => p !== id)
+            : [...enabled, id];
+
+        if (type === 'lyrics') {
+            saveConfig({ enabledLyricsProviders: newEnabled });
+        } else {
+            saveConfig({ enabledAiProviders: newEnabled as any });
+        }
+    };
+
     return (
         <Show when={isSettingsOpen()}>
             <div class="iv-settings-panel">
@@ -238,75 +403,188 @@ const SettingsPanel = () => {
                         </svg>
                     </button>
                 </div>
+
+                <div class="iv-settings-tabs">
+                    <button classList={{ active: settingsTab() === 'general' }} onClick={() => setSettingsTab('general')}>일반</button>
+                    <button classList={{ active: settingsTab() === 'lyrics' }} onClick={() => setSettingsTab('lyrics')}>가사 공급자</button>
+                    <button classList={{ active: settingsTab() === 'ai' }} onClick={() => setSettingsTab('ai')}>AI 공급자</button>
+                </div>
+
                 <div class="iv-settings-body">
-                    <div class="iv-settings-item">
-                        <div class="iv-settings-label">가사 크기 ({config()?.fontSize || 48}px)</div>
-                        <input
-                            type="range"
-                            min="24"
-                            max="72"
-                            value={config()?.fontSize || 48}
-                            onInput={(e) => saveConfig({ fontSize: parseInt(e.target.value) })}
-                            class="iv-settings-slider"
-                        />
-                    </div>
-                    <div class="iv-settings-item">
-                        <div class="iv-settings-label">가사 정렬</div>
-                        <div class="iv-settings-options">
-                            <For each={['left', 'center', 'right'] as const}>
-                                {(align) => (
+                    <Show when={settingsTab() === 'general'}>
+                        <div class="iv-settings-item">
+                            <div class="iv-settings-label">가사 크기 ({config()?.fontSize || 48}px)</div>
+                            <input
+                                type="range"
+                                min="24"
+                                max="72"
+                                value={config()?.fontSize || 48}
+                                onInput={(e) => saveConfig({ fontSize: parseInt(e.target.value) })}
+                                class="iv-settings-slider"
+                            />
+                        </div>
+                        <div class="iv-settings-item">
+                            <div class="iv-settings-label">가사 정렬</div>
+                            <div class="iv-settings-options">
+                                <For each={['left', 'center', 'right'] as const}>
+                                    {(align) => (
+                                        <button
+                                            class="iv-settings-opt-btn"
+                                            classList={{ active: config()?.lyricsAlignment === align }}
+                                            onClick={() => saveConfig({ lyricsAlignment: align })}
+                                        >
+                                            {align === 'left' ? '좌측' : align === 'center' ? '중앙' : '우측'}
+                                        </button>
+                                    )}
+                                </For>
+                            </div>
+                        </div>
+                        <div class="iv-settings-separator"></div>
+                        <div class="iv-settings-item toggle">
+                            <div class="iv-settings-label">후리가나(일본어) 표시</div>
+                            <button
+                                class="iv-settings-toggle"
+                                classList={{ active: config()?.showFurigana }}
+                                onClick={() => saveConfig({ showFurigana: !config()?.showFurigana })}
+                            >
+                                <div class="toggle-knob"></div>
+                            </button>
+                        </div>
+                        <div class="iv-settings-item toggle">
+                            <div class="iv-settings-label">AI 가사 번역</div>
+                            <button
+                                class="iv-settings-toggle"
+                                classList={{ active: config()?.showAITranslation }}
+                                onClick={() => saveConfig({ showAITranslation: !config()?.showAITranslation })}
+                            >
+                                <div class="toggle-knob"></div>
+                            </button>
+                        </div>
+                        <div class="iv-settings-item toggle">
+                            <div class="iv-settings-label">한글 발음 표시</div>
+                            <button
+                                class="iv-settings-toggle"
+                                classList={{ active: config()?.showHangulization }}
+                                onClick={() => saveConfig({ showHangulization: !config()?.showHangulization })}
+                            >
+                                <div class="toggle-knob"></div>
+                            </button>
+                        </div>
+                        <Show when={config()?.showHangulization}>
+                            <div class="iv-settings-item">
+                                <div class="iv-settings-label">발음 생성 방식</div>
+                                <div class="iv-settings-options">
                                     <button
                                         class="iv-settings-opt-btn"
-                                        classList={{ active: config()?.lyricsAlignment === align }}
-                                        onClick={() => saveConfig({ lyricsAlignment: align })}
+                                        classList={{ active: config()?.pronunciationMode === 'local' }}
+                                        onClick={() => saveConfig({ pronunciationMode: 'local' })}
                                     >
-                                        {align === 'left' ? '좌측' : align === 'center' ? '중앙' : '우측'}
+                                        로컬
                                     </button>
+                                    <button
+                                        class="iv-settings-opt-btn"
+                                        classList={{ active: config()?.pronunciationMode === 'ai' }}
+                                        onClick={() => saveConfig({ pronunciationMode: 'ai' })}
+                                    >
+                                        AI
+                                    </button>
+                                </div>
+                            </div>
+                        </Show>
+                        <div class="iv-settings-item toggle">
+                            <div class="iv-settings-label">추천 메시지 숨기기</div>
+                            <button
+                                class="iv-settings-toggle"
+                                classList={{ active: config()?.skipRecommendation }}
+                                onClick={() => saveConfig({ skipRecommendation: !config()?.skipRecommendation })}
+                            >
+                                <div class="toggle-knob"></div>
+                            </button>
+                        </div>
+                    </Show>
+
+                    <Show when={settingsTab() === 'lyrics'}>
+                        <div class="iv-provider-list">
+                            <For each={config()?.lyricsProviders || []}>
+                                {(id, index) => (
+                                    <div class="iv-provider-item">
+                                        <div class="iv-provider-main">
+                                            <button
+                                                class="iv-settings-toggle mini"
+                                                classList={{ active: config()?.enabledLyricsProviders?.includes(id) }}
+                                                onClick={() => toggleProvider('lyrics', id)}
+                                            >
+                                                <div class="toggle-knob"></div>
+                                            </button>
+                                            <span class="iv-provider-name">{id.toUpperCase()}</span>
+                                        </div>
+                                        <div class="iv-provider-actions">
+                                            <button onClick={() => moveProvider('lyrics', index(), 'up')} disabled={index() === 0}>▲</button>
+                                            <button onClick={() => moveProvider('lyrics', index(), 'down')} disabled={index() === (config()?.lyricsProviders.length || 0) - 1}>▼</button>
+                                        </div>
+                                    </div>
                                 )}
                             </For>
                         </div>
-                    </div>
-                    <div class="iv-settings-separator"></div>
-                    <div class="iv-settings-item toggle">
-                        <div class="iv-settings-label">후리가나(일본어) 표시</div>
-                        <button
-                            class="iv-settings-toggle"
-                            classList={{ active: config()?.showFurigana }}
-                            onClick={() => saveConfig({ showFurigana: !config()?.showFurigana })}
-                        >
-                            <div class="toggle-knob"></div>
-                        </button>
-                    </div>
-                    <div class="iv-settings-item toggle">
-                        <div class="iv-settings-label">AI 가사 번역</div>
-                        <button
-                            class="iv-settings-toggle"
-                            classList={{ active: config()?.showAITranslation }}
-                            onClick={() => saveConfig({ showAITranslation: !config()?.showAITranslation })}
-                        >
-                            <div class="toggle-knob"></div>
-                        </button>
-                    </div>
-                    <div class="iv-settings-item toggle">
-                        <div class="iv-settings-label">한글 발음 표시</div>
-                        <button
-                            class="iv-settings-toggle"
-                            classList={{ active: config()?.showHangulization }}
-                            onClick={() => saveConfig({ showHangulization: !config()?.showHangulization })}
-                        >
-                            <div class="toggle-knob"></div>
-                        </button>
-                    </div>
-                    <div class="iv-settings-item toggle">
-                        <div class="iv-settings-label">추천 메시지 숨기기</div>
-                        <button
-                            class="iv-settings-toggle"
-                            classList={{ active: config()?.skipRecommendation }}
-                            onClick={() => saveConfig({ skipRecommendation: !config()?.skipRecommendation })}
-                        >
-                            <div class="toggle-knob"></div>
-                        </button>
-                    </div>
+                    </Show>
+
+                    <Show when={settingsTab() === 'ai'}>
+                        <div class="iv-provider-list">
+                            <For each={config()?.aiProviders || []}>
+                                {(id, index) => (
+                                    <div class="iv-provider-item complex">
+                                        <div class="iv-provider-row">
+                                            <div class="iv-provider-main">
+                                                <button
+                                                    class="iv-settings-toggle mini"
+                                                    classList={{ active: config()?.enabledAiProviders?.includes(id) }}
+                                                    onClick={() => toggleProvider('ai', id)}
+                                                >
+                                                    <div class="toggle-knob"></div>
+                                                </button>
+                                                <span class="iv-provider-name">{id.toUpperCase()}</span>
+                                            </div>
+                                            <div class="iv-provider-actions">
+                                                <button onClick={() => moveProvider('ai', index(), 'up')} disabled={index() === 0}>▲</button>
+                                                <button onClick={() => moveProvider('ai', index(), 'down')} disabled={index() === (config()?.aiProviders.length || 0) - 1}>▼</button>
+                                            </div>
+                                        </div>
+                                        <div class="iv-provider-config">
+                                            <Show when={id === 'custom'} fallback={
+                                                <input
+                                                    type="password"
+                                                    placeholder={`${id.toUpperCase()} API Key`}
+                                                    value={id === 'gemini' ? config()?.geminiApiKey : config()?.openaiApiKey || ''}
+                                                    onBlur={(e) => saveConfig({ [id === 'gemini' ? 'geminiApiKey' : 'openaiApiKey']: e.target.value })}
+                                                />
+                                            }>
+                                                <div class="iv-custom-api-config" style={{ display: 'flex', 'flex-direction': 'column', gap: '8px' }}>
+                                                    <input
+                                                        type="text"
+                                                        placeholder="API Endpoint URL"
+                                                        value={config()?.customApiUrl || ''}
+                                                        onBlur={(e) => saveConfig({ customApiUrl: e.target.value })}
+                                                    />
+                                                    <input
+                                                        type="password"
+                                                        placeholder="API Key (Optional)"
+                                                        value={config()?.customApiKey || ''}
+                                                        onBlur={(e) => saveConfig({ customApiKey: e.target.value })}
+                                                    />
+                                                    <input
+                                                        type="text"
+                                                        placeholder="Model (e.g. gemini-3.0-flash)"
+                                                        value={config()?.customApiModel || ''}
+                                                        onBlur={(e) => saveConfig({ customApiModel: e.target.value })}
+                                                    />
+                                                </div>
+                                            </Show>
+                                        </div>
+                                    </div>
+                                )}
+                            </For>
+                        </div>
+                    </Show>
                 </div>
             </div>
         </Show>
@@ -316,8 +594,9 @@ const SettingsPanel = () => {
 const FloatingActionMenu = () => {
     const [isOpen, setIsOpen] = createSignal(false);
 
-    const exitFullscreen = () => {
-        document.getElementById('fullscreen-lyrics-overlay')?.classList.remove('visible');
+    const exitFullscreen = (e: MouseEvent) => {
+        e.stopPropagation();
+        setIsVisible(false);
     };
 
     return (
@@ -438,7 +717,10 @@ const IVStyleFullscreen = () => {
     const resetIdleTimer = () => {
         setIsIdle(false);
         clearTimeout(idleTimer);
-        idleTimer = setTimeout(() => setIsIdle(true), 5000); // 5초간 움직임 없으면 유휴 모드
+        // 전체 화면이 보일 때만 타이머 작동
+        if (isVisible()) {
+            idleTimer = setTimeout(() => setIsIdle(true), 5000); // 5초간 움직임 없으면 유휴 모드
+        }
     };
 
     // Window Focus & Mouse Movement Detection
@@ -453,6 +735,23 @@ const IVStyleFullscreen = () => {
 
         resetIdleTimer();
 
+        // 대기열 데이터 폴링 시작
+        const updateQueue = () => {
+            try {
+                const playerBar = document.querySelector('ytmusic-player-bar') as any;
+                if (playerBar && playerBar.getState) {
+                    const queue = playerBar.getState().queue;
+                    if (queue && queue.items) {
+                        setQueueItems(queue.items);
+                    }
+                }
+            } catch (e) {
+                // Ignore errors during polling
+            }
+        };
+        updateQueue();
+        queueInterval = setInterval(updateQueue, 2000);
+
         onCleanup(() => {
             window.removeEventListener('focus', handleFocus);
             window.removeEventListener('blur', handleBlur);
@@ -460,6 +759,7 @@ const IVStyleFullscreen = () => {
             window.removeEventListener('mousedown', resetIdleTimer);
             window.removeEventListener('keydown', resetIdleTimer);
             clearTimeout(idleTimer);
+            clearInterval(queueInterval);
         });
     });
 
@@ -471,37 +771,117 @@ const IVStyleFullscreen = () => {
             const lines = lyricsListRef.querySelectorAll('.synced-line');
             const target = lines[index] as HTMLElement;
             if (target) {
-                target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                // 부드러운 중앙 정렬 스크롤
+                const containerHeight = lyricsListRef.offsetHeight;
+                const targetTop = target.offsetTop;
+                const targetHeight = target.offsetHeight;
+
+                lyricsListRef.scrollTo({
+                    top: targetTop - containerHeight / 2 + targetHeight / 2,
+                    behavior: 'smooth'
+                });
             }
         }
     });
 
     // AI Processing
+    let lastLyricsSignature = '';
+
     createEffect(async () => {
         const lines = lyricsEngine.lyrics();
         const conf = config();
-        if (!lines.length || !conf || (!conf.showAITranslation && !conf.showHangulization)) {
+
+        if (!lines.length || !conf) {
             setTranslatedLines([]);
             setHangulizedLines([]);
+            setIsAIProcessing(false);
+            lastLyricsSignature = '';
             return;
         }
 
-        const ai = new GeminiAIProvider(conf);
-        const texts = lines.map(l => l.text);
+        // Generate signature based on text and timestamps to detect content changes
+        const signature = lines.map(l => l.time + ':' + l.text).join('|');
+        const isContentSame = signature === lastLyricsSignature;
+        lastLyricsSignature = signature;
 
+        // 곡 변경 시 (내용이 다르면) 상태 초기화
+        if (!isContentSame) {
+            setTranslatedLines([]);
+            setHangulizedLines([]);
+            setIsAIProcessing(false);
+        }
+
+        // 번역 또는 (AI 발음 모드인 상태에서 한글화 켜짐) 확인
+        const needsTranslation = conf.showAITranslation;
+        const needsAIHangul = conf.showHangulization && conf.pronunciationMode === 'ai';
+
+        if (!needsTranslation && !needsAIHangul) return;
+
+        const ai = new AIProvider(conf);
+        lyricsEngine.updateConfig(conf);
+        const texts = lines.map(l => l.text);
+        const currentLineCount = lines.length;
+
+        setIsAIProcessing(true);
         try {
-            if (conf.showAITranslation) {
-                const results = await ai.translateBatch(texts);
-                setTranslatedLines(results);
+            if (needsTranslation) {
+                // 이미 번역된 결과가 있고 내용이 같다면 재요청 스킵
+                if (isContentSame && translatedLines().length === currentLineCount) {
+                    // Skip
+                } else {
+                    const results = await ai.translateBatch(texts);
+                    // 비동기 작업 후에도 현재 가사 라인 수와 일치하는지 확인
+                    if (results.length === currentLineCount && lyricsEngine.lyrics().length === currentLineCount) {
+                        setTranslatedLines(results);
+                    }
+                }
             }
-            if (conf.showHangulization) {
-                const results = await ai.hangulizeBatch(texts);
-                setHangulizedLines(results);
+            if (needsAIHangul) {
+                // 이미 한글화된 결과가 있고 내용이 같다면 재요청 스킵
+                if (isContentSame && hangulizedLines().length === currentLineCount) {
+                    // Skip
+                } else {
+                    const results = await ai.hangulizeBatch(texts);
+                    if (results.length === currentLineCount && lyricsEngine.lyrics().length === currentLineCount) {
+                        setHangulizedLines(results);
+                    }
+                }
             }
         } catch (e) {
             console.error('[FullscreenLyrics] AI Processing error:', e);
+        } finally {
+            // 마지막으로 가사 라인 수가 유지되고 있다면 로딩 종료
+            if (lyricsEngine.lyrics().length === currentLineCount) {
+                setIsAIProcessing(false);
+            }
         }
     });
+
+    // 설정 변경 감지 및 가사 재처리 (Furigana, Local Hangul 등)
+    let prevDepsKey = '';
+    createEffect(() => {
+        const conf = config();
+        if (!conf) return;
+
+        // 종속성 추적용 (설정값만 추적)
+        const depsKey = JSON.stringify([
+            conf.pronunciationMode,
+            conf.showFurigana,
+            conf.showHangulization,
+        ]);
+
+        // 설정이 실제로 변경된 경우에만 재처리
+        if (depsKey !== prevDepsKey) {
+            prevDepsKey = depsKey;
+            // untrack으로 lyrics 시그널 추적 방지 (무한 루프 방지)
+            import('solid-js').then(({ untrack }) => {
+                if (untrack(() => lyricsEngine.lyrics().length) > 0) {
+                    lyricsEngine.reprocessLyrics();
+                }
+            });
+        }
+    });
+
 
     const activeIndex = () => {
         const time = lyricsEngine.progress();
@@ -516,6 +896,7 @@ const IVStyleFullscreen = () => {
         <div
             id="fullscreen-lyrics-overlay"
             classList={{
+                'visible': isVisible(),
                 'is-inactive': !isFocused(),
                 'is-idle': isIdle(),
                 'no-lyrics': lyricsEngine.lyrics().length === 0
@@ -524,17 +905,16 @@ const IVStyleFullscreen = () => {
             <AmbientBackground />
             <FullscreenClock />
             <PlaylistInfo />
+            <SidebarControls />
+            <QueueDrawer />
 
-            <Show when={lyricsEngine.showRecommendation() && !config()?.skipRecommendation}>
-                <div class="iv-recommendation-toast">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                        <circle cx="12" cy="12" r="10"></circle>
-                        <line x1="12" y1="16" x2="12" y2="12"></line>
-                        <line x1="12" y1="8" x2="12.01" y2="8"></line>
-                    </svg>
-                    <span>더 정밀한 싱크를 위해 'synced-lyrics' 플러그인을 활성화해보세요!</span>
+            <Show when={isAIProcessing()}>
+                <div class="iv-ai-loading">
+                    <div class="spinner"></div>
+                    <span>AI 처리 중...</span>
                 </div>
             </Show>
+
 
             <div class="iv-layout-left">
                 <img class="iv-album-art" src={lyricsEngine.albumArt()} alt="Album Art" />
@@ -556,8 +936,9 @@ const IVStyleFullscreen = () => {
                     ref={lyricsListRef}
                     classList={{ 'unsynced-mode': displayMode() === 'unsynced' }}
                     style={{
-                        'font-size': `${config()?.fontSize || 48} px`,
+                        'font-size': `${config()?.fontSize || 48}px`,
                         'text-align': config()?.lyricsAlignment || 'center',
+                        'align-items': config()?.lyricsAlignment === 'left' ? 'flex-start' : config()?.lyricsAlignment === 'right' ? 'flex-end' : 'center',
                         'padding-right': config()?.lyricsAlignment === 'right' ? '10%' : '5%',
                         'padding-left': config()?.lyricsAlignment === 'left' ? '10%' : '5%'
                     }}
@@ -581,14 +962,14 @@ const IVStyleFullscreen = () => {
                                         <div innerHTML={line.furigana!} />
                                     </Show>
                                 </div>
-                                <Show when={config()?.showAITranslation && (line.translation || translatedLines()[index()])}>
-                                    <div class="text-translation" style={{ 'font-size': '0.6em' }}>
-                                        {line.translation || translatedLines()[index()]}
+                                <Show when={config()?.showHangulization && (line.hangul || hangulizedLines()[index()])}>
+                                    <div class="text-hangul">
+                                        {line.hangul || hangulizedLines()[index()]}
                                     </div>
                                 </Show>
-                                <Show when={config()?.showHangulization && (line.hangul || hangulizedLines()[index()])}>
-                                    <div class="text-hangul" style={{ 'font-size': '0.5em', opacity: 0.7 }}>
-                                        {line.hangul || hangulizedLines()[index()]}
+                                <Show when={config()?.showAITranslation && (line.translation || translatedLines()[index()])}>
+                                    <div class="text-translation">
+                                        {line.translation || translatedLines()[index()]}
                                     </div>
                                 </Show>
                             </div>
@@ -596,6 +977,12 @@ const IVStyleFullscreen = () => {
                     </For>
                 </div>
             </div>
+
+            <Show when={isIdle() || lyricsEngine.lyrics().length === 0}>
+                <div class="iv-footer">
+                    가사 제공자: {lyricsEngine.lyrics().length > 0 ? 'LRCLib' : 'YouTube Music'}
+                </div>
+            </Show>
 
             <SettingsPanel />
             <FloatingActionMenu />
@@ -618,8 +1005,7 @@ export const injectButton = async () => {
             button.innerText = '전체 화면';
             button.onclick = (e) => {
                 e.stopPropagation();
-                const overlay = document.getElementById('fullscreen-lyrics-overlay');
-                if (overlay) overlay.classList.toggle('visible');
+                setIsVisible(!isVisible());
             };
 
             if (toggle.tagName.toLowerCase() === 'ytmusic-av-toggle') {
@@ -642,6 +1028,10 @@ export const injectOverlay = () => {
 export const renderer = createRenderer<{}, FullscreenLyricsConfig>({
     onConfigChange(newConfig) {
         setConfig(newConfig);
+    },
+
+    onPlayerApiReady(api) {
+        lyricsEngine.setApi(api);
     },
 
     async start(ctx: RendererContext<FullscreenLyricsConfig>) {

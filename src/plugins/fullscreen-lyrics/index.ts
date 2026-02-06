@@ -1,6 +1,5 @@
 import style from './style.css?inline';
 import { createPlugin } from '@/utils';
-import { t } from '@/i18n';
 
 import { menu } from './menu';
 import { renderer } from './renderer';
@@ -16,7 +15,17 @@ export default createPlugin({
     config: {
         enabled: false,
         geminiApiKey: '',
+        openaiApiKey: '',
+        customApiUrl: 'http://localhost:5000/v1/chat/completions',
+        customApiKey: '',
+        customApiModel: 'gemini-3.0-flash',
+        aiProvider: 'gemini',
+        lyricsProviders: ['ytmusic', 'musixmatch', 'lrclib'],
+        enabledLyricsProviders: ['ytmusic', 'musixmatch', 'lrclib'],
+        aiProviders: ['custom', 'gemini', 'openai'],
+        enabledAiProviders: ['custom'],
         showHangulization: true,
+        pronunciationMode: 'local',
         showAITranslation: true,
         showFurigana: true,
         skipRecommendation: false,

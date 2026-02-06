@@ -38,6 +38,23 @@ export const menu = async (ctx: MenuContext<FullscreenLyricsConfig>): Promise<Me
             click: (item) => ctx.setConfig({ showHangulization: item.checked }),
         },
         {
+            label: '발음 생성 방식',
+            submenu: [
+                {
+                    label: '로컬 (속도 우선)',
+                    type: 'radio',
+                    checked: config.pronunciationMode === 'local',
+                    click: () => ctx.setConfig({ pronunciationMode: 'local' }),
+                },
+                {
+                    label: 'AI (정확도 우선)',
+                    type: 'radio',
+                    checked: config.pronunciationMode === 'ai',
+                    click: () => ctx.setConfig({ pronunciationMode: 'ai' }),
+                }
+            ]
+        },
+        {
             label: 'AI 가사 번역',
             type: 'checkbox',
             checked: config.showAITranslation,
