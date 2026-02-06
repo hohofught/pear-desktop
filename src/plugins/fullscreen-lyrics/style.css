@@ -1,29 +1,4 @@
-/* Fullscreen Lyrics Plugin Styles */
-
-#ytmd-fullscreen-lyrics-button {
-    margin-right: 12px;
-    cursor: pointer;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: 6px 16px;
-    border-radius: 20px;
-    background-color: rgba(255, 255, 255, 0.15);
-    color: white;
-    font-size: 13px;
-    font-weight: 600;
-    transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-    border: 1px solid rgba(255, 255, 255, 0.1);
-    backdrop-filter: blur(8px);
-}
-
-#ytmd-fullscreen-lyrics-button:hover {
-    background-color: rgba(255, 255, 255, 0.25);
-    transform: translateY(-1px);
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
-}
-
-/* Container for our fullscreen overlay */
+/* Fullscreen Lyrics Overlay Style */
 #fullscreen-lyrics-overlay {
     position: fixed;
     top: 0;
@@ -31,11 +6,12 @@
     width: 100vw;
     height: 100vh;
     z-index: 10000;
-    background: linear-gradient(135deg, #1a1a1a 0%, #000000 100%);
-    display: none;
+    background: #000;
     color: white;
+    font-family: 'Pretendard Variable', Pretendard, -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+    display: none;
     overflow: hidden;
-    font-family: 'Inter', 'Pretendard', sans-serif;
+    transition: opacity 0.5s ease;
 }
 
 #fullscreen-lyrics-overlay.visible {
@@ -43,51 +19,128 @@
     animation: fadeIn 0.5s ease-out;
 }
 
+/* Inactive State (Blur/Foreground response) */
+#fullscreen-lyrics-overlay.is-inactive {
+    opacity: 0.8;
+}
+
+#fullscreen-lyrics-overlay.is-inactive .iv-floating-menu-container,
+#fullscreen-lyrics-overlay.is-inactive .iv-controls,
+#fullscreen-lyrics-overlay.is-inactive .iv-progress-container {
+    opacity: 0.3;
+    pointer-events: none;
+}
+
 @keyframes fadeIn {
     from {
         opacity: 0;
-        transform: scale(1.05);
     }
 
     to {
         opacity: 1;
-        transform: scale(1);
     }
 }
 
+/* Ambient Background */
+#iv-ambient-background {
+    position: absolute;
+    top: -15%;
+    left: -15%;
+    width: 130%;
+    height: 130%;
+    z-index: -1;
+    filter: blur(100px) brightness(0.5) saturate(1.8);
+    background-size: cover;
+    background-position: center;
+    transition: background-image 1.2s cubic-bezier(0.4, 0, 0.2, 1);
+    opacity: 0.75;
+}
+
+#iv-ambient-overlay {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    z-index: -1;
+    background: radial-gradient(circle at center, rgba(0, 0, 0, 0.1) 0%, rgba(0, 0, 0, 0.9) 100%);
+}
+
+/* Split Layout */
 .iv-layout-left {
-    flex: 0 0 40%;
+    flex: 4;
     display: flex;
     flex-direction: column;
-    justify-content: center;
     align-items: center;
+    justify-content: center;
     padding: 60px;
-    background: rgba(255, 255, 255, 0.03);
-    backdrop-filter: blur(20px);
-    border-right: 1px solid rgba(255, 255, 255, 0.05);
+    z-index: 10;
+    transition: all 0.8s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .iv-layout-right {
-    flex: 1;
-    overflow-y: auto;
-    padding: 80px 60px;
+    flex: 6;
     display: flex;
     flex-direction: column;
-    scrollbar-width: none;
+    justify-content: center;
+    padding: 60px;
+    z-index: 10;
+    transition: all 0.8s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-.iv-layout-right::-webkit-scrollbar {
-    display: none;
+/* Now Playing (유휴 또는 가사 없음) 레이아웃 전환 */
+#fullscreen-lyrics-overlay.is-idle .iv-layout-right,
+#fullscreen-lyrics-overlay.no-lyrics .iv-layout-right {
+    opacity: 0;
+    flex: 0;
+    padding: 0;
+    pointer-events: none;
+    transform: translateX(100px);
 }
 
+#fullscreen-lyrics-overlay.is-idle .iv-layout-left,
+#fullscreen-lyrics-overlay.no-lyrics .iv-layout-left {
+    flex: 1;
+    max-width: 1000px;
+    margin: 0 auto;
+}
+
+/* 요소를 부드럽게 숨기기 위한 공통 트랜지션 */
+.iv-fullscreen-clock,
+.iv-playlist-info,
+.iv-floating-trigger,
+.iv-progress-container,
+.iv-controls,
+.iv-volume-container {
+    transition: all 0.6s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* 유휴 상태에서 주변 UI 숨김 */
+#fullscreen-lyrics-overlay.is-idle .iv-fullscreen-clock,
+#fullscreen-lyrics-overlay.is-idle .iv-playlist-info,
+#fullscreen-lyrics-overlay.is-idle .iv-floating-trigger {
+    opacity: 0;
+    transform: translateY(-20px);
+    pointer-events: none;
+}
+
+/* Left Panel Content */
 .iv-album-art {
-    width: 100%;
-    max-width: 420px;
-    aspect-ratio: 1 / 1;
+    width: 65%;
+    max-width: 450px;
+    aspect-ratio: 1/1;
+    border-radius: 20px;
+    box-shadow: 0 30px 80px rgba(0, 0, 0, 0.8);
     object-fit: cover;
-    border-radius: 12px;
-    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.6);
-    transition: transform 0.5s ease;
+    margin-bottom: 45px;
+    transition: all 0.8s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* 유휴/가사없음 인 경우 앨범 아트 확대 */
+#fullscreen-lyrics-overlay.is-idle .iv-album-art,
+#fullscreen-lyrics-overlay.no-lyrics .iv-album-art {
+    width: 50vh;
+    max-width: 600px;
 }
 
 .iv-album-art:hover {
@@ -95,66 +148,660 @@
 }
 
 .iv-song-info {
-    margin-top: 40px;
     text-align: center;
+    width: 100%;
+    margin-bottom: 30px;
+    transition: all 0.8s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .iv-song-title {
-    font-size: 40px;
+    font-size: 48px;
     font-weight: 800;
-    letter-spacing: -0.02em;
-    margin-bottom: 8px;
-    background: linear-gradient(to bottom, #fff, #ccc);
-    -webkit-background-clip: text;
-    background-clip: text;
-    -webkit-text-fill-color: transparent;
+    margin-bottom: 12px;
+    line-height: 1.1;
+    word-break: keep-all;
+    text-shadow: 0 4px 15px rgba(0, 0, 0, 0.3);
+    transition: all 0.8s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+#fullscreen-lyrics-overlay.is-idle .iv-song-title,
+#fullscreen-lyrics-overlay.no-lyrics .iv-song-title {
+    font-size: 72px;
 }
 
 .iv-song-artist {
-    font-size: 20px;
-    font-weight: 500;
-    opacity: 0.6;
+    font-size: 24px;
+    color: rgba(255, 255, 255, 0.8);
+    font-weight: 600;
+    margin-bottom: 8px;
+    transition: all 0.8s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-.iv-lyrics-container {
+#fullscreen-lyrics-overlay.is-idle .iv-song-artist,
+#fullscreen-lyrics-overlay.no-lyrics .iv-song-artist {
+    font-size: 32px;
+}
+
+.iv-song-album {
+    font-size: 16px;
+    color: rgba(255, 255, 255, 0.4);
+    font-weight: 500;
+    transition: opacity 0.8s ease;
+}
+
+/* Progress Bar */
+.iv-progress-container {
+    width: 85%;
+    max-width: 500px;
+    margin-top: 20px;
     display: flex;
     flex-direction: column;
-    gap: 32px;
-    padding-bottom: 20vh;
+    gap: 12px;
+}
+
+#fullscreen-lyrics-overlay.is-idle .iv-progress-container,
+#fullscreen-lyrics-overlay.no-lyrics .iv-progress-container {
+    max-width: 600px;
+}
+
+.iv-progress-bar-wrapper {
+    width: 100%;
+    height: 4px;
+    background: rgba(255, 255, 255, 0.15);
+    border-radius: 2px;
+    position: relative;
+    cursor: pointer;
+    transition: height 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.iv-progress-bar-wrapper:hover {
+    height: 6px;
+}
+
+.iv-progress-bar-fill {
+    height: 100%;
+    background: #fff;
+    border-radius: 2px;
+    transition: width 0.3s linear;
+    box-shadow: 0 0 10px rgba(255, 255, 255, 0.5);
+}
+
+.iv-time-info {
+    display: flex;
+    justify-content: space-between;
+    font-size: 12px;
+    color: rgba(255, 255, 255, 0.5);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+
+/* Controls */
+.iv-controls {
+    display: flex;
+    gap: 20px;
+    margin-top: 40px;
+    align-items: center;
+    transition: opacity 0.3s ease;
+}
+
+.iv-control-btn {
+    background: none;
+    border: none;
+    color: white;
+    cursor: pointer;
+    opacity: 0.6;
+    transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+    padding: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 50%;
+}
+
+.iv-control-btn:hover {
+    opacity: 1;
+    background: rgba(255, 255, 255, 0.1);
+    transform: scale(1.1);
+}
+
+.iv-control-btn.play-pause {
+    background: white;
+    color: black;
+    width: 75px;
+    height: 75px;
+    border-radius: 50%;
+    opacity: 1;
+    padding: 0;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3);
+}
+
+.iv-control-btn.play-pause:hover {
+    transform: scale(1.08);
+    box-shadow: 0 15px 40px rgba(0, 0, 0, 0.4);
+}
+
+.iv-control-btn.liked {
+    color: #fff;
+    opacity: 1;
+}
+
+/* Volume Control */
+.iv-volume-container {
+    display: flex;
+    align-items: center;
+    gap: 15px;
+    margin-top: 50px;
+    width: 60%;
+    max-width: 300px;
+    opacity: 0.7;
+    transition: all 0.3s ease;
+}
+
+.iv-volume-container:hover {
+    opacity: 1;
+}
+
+.iv-volume-container svg {
+    color: white;
+    opacity: 0.8;
+}
+
+.iv-volume-slider {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 100%;
+    height: 4px;
+    background: rgba(255, 255, 255, 0.2);
+    border-radius: 2px;
+    outline: none;
+    cursor: pointer;
+}
+
+.iv-volume-slider::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 14px;
+    height: 14px;
+    background: white;
+    border-radius: 50%;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
+    transition: transform 0.2s ease;
+}
+
+.iv-volume-slider::-webkit-slider-thumb:hover {
+    transform: scale(1.2);
+}
+
+/* Lyrics Styling */
+.iv-lyrics-container {
+    height: 85vh;
+    overflow-y: auto;
+    mask-image: linear-gradient(to bottom, transparent 0%, black 15%, black 85%, transparent 100%);
+    scrollbar-width: none;
+    display: flex;
+    flex-direction: column;
+    gap: 35px;
+    padding: 15vh 0;
+}
+
+.iv-lyrics-container::-webkit-scrollbar {
+    display: none;
 }
 
 .synced-line {
-    font-size: 32px;
-    font-weight: 700;
-    opacity: 0.2;
-    transition: all 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+    font-size: 36px;
+    font-weight: 800;
+    opacity: 0.25;
+    transition: all 0.5s cubic-bezier(0.16, 1, 0.3, 1);
     cursor: pointer;
-    line-height: 1.4;
-}
-
-.synced-line.current {
-    opacity: 1;
-    transform: scale(1.05) translateX(10px);
-    color: #fff;
-    text-shadow: 0 0 20px rgba(255, 255, 255, 0.3);
+    line-height: 1.3;
+    padding-right: 40px;
 }
 
 .synced-line:hover {
     opacity: 0.5;
 }
 
-.text-translation {
-    font-size: 18px;
-    font-weight: 500;
+.synced-line.current {
+    opacity: 1;
+    transform: scale(1.03) translateX(10px);
+    color: #fff;
+    text-shadow: 0 0 40px rgba(255, 255, 255, 0.4);
+}
+
+/* Unsynced Mode Tweaks */
+.iv-lyrics-container.unsynced-mode .synced-line {
     opacity: 0.7;
-    margin-top: 8px;
-    color: #a0a0a0;
+    transform: none !important;
+    text-shadow: none !important;
+}
+
+.iv-lyrics-container.unsynced-mode .synced-line:hover {
+    opacity: 1;
+}
+
+.text-translation {
+    font-size: 22px;
+    font-weight: 600;
+    color: rgba(255, 255, 255, 0.7);
+    margin-top: 10px;
 }
 
 .text-hangul {
+    font-size: 17px;
+    font-weight: 500;
+    color: rgba(255, 255, 255, 0.4);
+    margin-top: 6px;
+}
+
+/* Floating Side Menu */
+.iv-floating-menu-container {
+    position: fixed;
+    right: 40px;
+    bottom: 40px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    z-index: 2000;
+    transition: all 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.iv-floating-menu-panel {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 6px;
+    background: linear-gradient(180deg, rgba(30, 60, 114, 0.7) 0%, rgba(42, 82, 152, 0.7) 100%);
+    backdrop-filter: blur(30px) saturate(200%);
+    -webkit-backdrop-filter: blur(30px) saturate(200%);
+    border: 1.5px solid rgba(255, 255, 255, 0.15);
+    border-radius: 40px;
+    box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+    margin-bottom: 15px;
+    overflow: hidden;
+    animation: menuSlideIn 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes menuSlideIn {
+    from {
+        opacity: 0;
+        transform: translateY(30px) scale(0.9);
+    }
+
+    to {
+        opacity: 1;
+        transform: translateY(30px) scale(1);
+    }
+}
+
+.iv-menu-item {
+    width: 46px;
+    height: 46px;
+    border-radius: 50%;
+    background: transparent;
+    border: none;
+    color: rgba(255, 255, 255, 0.85);
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+    flex-shrink: 0;
+}
+
+.iv-menu-item:hover {
+    background: rgba(255, 255, 255, 0.15);
+    transform: scale(1.1);
+    color: #fff;
+}
+
+.iv-menu-item.active {
+    background: rgba(255, 255, 255, 0.2);
+    box-shadow: 0 0 15px rgba(255, 255, 255, 0.2);
+    color: #fff;
+}
+
+.iv-menu-separator {
+    width: 30px;
+    height: 1.5px;
+    background: rgba(255, 255, 255, 0.15);
+    margin: 6px 0;
+    border-radius: 1px;
+}
+
+.iv-menu-toggle-btn {
+    width: 58px;
+    height: 58px;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.1);
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+    border: 1.5px solid rgba(255, 255, 255, 0.2);
+    color: white;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 10px 40px rgba(0, 0, 0, 0.3);
+    transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.iv-menu-toggle-btn:hover {
+    background: rgba(255, 255, 255, 0.2);
+    transform: scale(1.05);
+}
+
+.iv-floating-menu-container.open {
+    transform: translateY(-30px);
+}
+
+.iv-floating-menu-container.open .iv-floating-menu-panel {
+    transform: translateX(0);
+    opacity: 1;
+    pointer-events: auto;
+}
+
+/* Settings Panel */
+.iv-settings-panel {
+    position: absolute;
+    right: 80px;
+    bottom: 120px;
+    width: 300px;
+    background: rgba(0, 0, 0, 0.4);
+    backdrop-filter: blur(20px) saturate(180%);
+    -webkit-backdrop-filter: blur(20px) saturate(180%);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 20px;
+    padding: 20px;
+    z-index: 1001;
+    color: #fff;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3);
+    animation: fadeIn 0.3s ease;
+}
+
+.iv-settings-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 20px;
+    font-weight: 600;
+    font-size: 1.1rem;
+}
+
+.iv-settings-close {
+    background: none;
+    border: none;
+    color: rgba(255, 255, 255, 0.6);
+    cursor: pointer;
+    padding: 4px;
+    border-radius: 50%;
+    transition: all 0.2s;
+}
+
+.iv-settings-close:hover {
+    color: #fff;
+    background: rgba(255, 255, 255, 0.1);
+}
+
+.iv-settings-body {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+}
+
+.iv-settings-item {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.iv-settings-item.toggle {
+    flex-direction: row;
+    justify-content: space-between;
+    align-items: center;
+}
+
+.iv-settings-label {
+    font-size: 0.9rem;
+    color: rgba(255, 255, 255, 0.8);
+}
+
+/* Slider Style */
+.iv-settings-slider {
+    -webkit-appearance: none;
+    appearance: none;
+    height: 4px;
+    background: rgba(255, 255, 255, 0.2);
+    border-radius: 2px;
+    outline: none;
+}
+
+.iv-settings-slider::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 16px;
+    height: 16px;
+    background: #fff;
+    border-radius: 50%;
+    cursor: pointer;
+    box-shadow: 0 0 10px rgba(0, 0, 0, 0.3);
+}
+
+/* Option Buttons (Alignment) */
+.iv-settings-options {
+    display: flex;
+    gap: 8px;
+    background: rgba(255, 255, 255, 0.05);
+    padding: 4px;
+    border-radius: 12px;
+}
+
+.iv-settings-opt-btn {
+    flex: 1;
+    background: none;
+    border: none;
+    color: rgba(255, 255, 255, 0.5);
+    padding: 8px;
+    border-radius: 8px;
+    cursor: pointer;
+    font-size: 0.85rem;
+    transition: all 0.2s;
+}
+
+.iv-settings-opt-btn.active {
+    background: rgba(255, 255, 255, 0.2);
+    color: #fff;
+}
+
+.iv-settings-separator {
+    height: 1px;
+    background: rgba(255, 255, 255, 0.1);
+    margin: 4px 0;
+}
+
+/* Toggle Style */
+.iv-settings-toggle {
+    width: 44px;
+    height: 24px;
+    background: rgba(255, 255, 255, 0.1);
+    border-radius: 12px;
+    border: none;
+    position: relative;
+    cursor: pointer;
+    transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.iv-settings-toggle.active {
+    background: #fff;
+}
+
+.iv-settings-toggle .toggle-knob {
+    width: 18px;
+    height: 18px;
+    background: #fff;
+    border-radius: 50%;
+    position: absolute;
+    left: 3px;
+    top: 3px;
+    transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
+}
+
+.iv-settings-toggle.active .toggle-knob {
+    left: 23px;
+    background: #000;
+}
+
+@keyframes fadeIn {
+    from {
+        opacity: 0;
+        transform: translateY(10px);
+    }
+
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+/* Playlist Info (Bottom Left) */
+.iv-playlist-info {
+    position: absolute;
+    bottom: 50px;
+    left: 50px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    opacity: 0.7;
+    font-size: 14px;
+    z-index: 100;
+}
+
+.iv-playlist-label {
+    font-weight: 500;
+    color: rgba(255, 255, 255, 0.4);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+}
+
+.iv-playlist-name {
+    font-weight: 700;
     font-size: 16px;
+}
+
+/* Clock in corner */
+.iv-fullscreen-clock {
+    position: absolute;
+    top: 50px;
+    right: 50px;
+    font-size: 48px;
+    font-weight: 800;
+    opacity: 0.9;
+    font-variant-numeric: tabular-nums;
+}
+
+/* YTMusic Button Enhancement */
+#ytmd-fullscreen-lyrics-button {
+    background: rgba(255, 255, 255, 0.1);
+    border: 1px solid rgba(255, 255, 255, 0.15);
+    border-radius: 20px;
+    padding: 6px 14px;
+    color: white;
+    font-size: 13px;
+    font-weight: 700;
+    margin-right: 10px;
+    cursor: pointer;
+    transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+    user-select: none;
+    display: inline-block;
+    backdrop-filter: blur(5px);
+}
+
+#ytmd-fullscreen-lyrics-button:hover {
+    background: rgba(255, 255, 255, 0.2);
+    transform: translateY(-1px);
+}
+
+/* 추천 메시지 (Toast) */
+.iv-recommendation-toast {
+    position: absolute;
+    top: 120px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: rgba(255, 255, 255, 0.1);
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    padding: 10px 20px;
+    border-radius: 30px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 0.9rem;
+    color: rgba(255, 255, 255, 0.9);
+    z-index: 1000;
+    animation: fadeIn 0.5s ease;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.2);
+}
+
+.iv-recommendation-toast svg {
+    color: #ffd700;
+}
+
+/* 가사 다층 레이아웃 스타일 */
+.synced-line {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 40px;
+    transition: all 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.text-lyrics {
+    font-weight: 700;
+    line-height: 1.4;
+}
+
+/* 후리가나 (ruby/rt) 스타일 */
+ruby {
+    ruby-align: center;
+    ruby-position: over;
+}
+
+rt {
+    font-size: 0.35em;
+    font-weight: 500;
+    opacity: 0.8;
+    margin-bottom: 0.2em;
+    letter-spacing: 0.05em;
+}
+
+/* 번역 및 발음 레이어 */
+.text-translation {
+    margin-top: -8px;
+    font-weight: 500;
+    color: rgba(255, 255, 255, 0.9);
+    max-width: 80%;
+}
+
+.text-hangul {
+    margin-top: -4px;
     font-weight: 400;
-    opacity: 0.5;
-    margin-top: 4px;
-    color: #808080;
+    color: rgba(255, 255, 255, 0.6);
+    letter-spacing: -0.02em;
+    max-width: 90%;
+}
+
+/* 현재 재생 중인 라인 강조 */
+.synced-line.current {
+    opacity: 1;
+    transform: scale(1.05);
+}
+
+.synced-line.current .text-lyrics {
+    color: #fff;
+    text-shadow: 0 0 20px rgba(255, 255, 255, 0.3);
 }

@@ -18,8 +18,12 @@ export default createPlugin({
         geminiApiKey: '',
         showHangulization: true,
         showAITranslation: true,
+        showFurigana: true,
+        skipRecommendation: false,
         showTMI: false,
         layoutMode: 'iv-style',
+        fontSize: 48,
+        lyricsAlignment: 'center',
     } as FullscreenLyricsConfig,
 
     menu,
